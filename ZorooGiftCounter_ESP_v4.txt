@@ -1,0 +1,659 @@
+--// ZOROO_Zxt - LT2 Base Gift Counter (Click Row -> ESP Button + Name Tag Toggle + Top Clear Button, NO LIMIT)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local ClientItemInfo = ReplicatedStorage:FindFirstChild("ClientItemInfo")
+
+if PlayerGui:FindFirstChild("ZorooGiftCounter") then
+	PlayerGui.ZorooGiftCounter:Destroy()
+end
+
+local FALLBACK_NAMES = {
+	["2026CGift_Wobble"]       = "Wobbly Gift of Wow and Wonder",
+	["2026CGift_Fixie"]        = "Dangerous Gift",
+	["2026CGift_Pearlescence"] = "Gift of Pearlescence",
+	["2026CGift_Infinite"]     = "Green Gift of Infinite Ideas",
+	["2026CGift_Fragile"]      = "Fragile Gift of Anticipation",
+	["2026CGift_Pentagonal"]   = "Pentagonal Present of Perfect Precision",
+	["2026CGift_Victorious"]   = "Gift of Victorious Overcomings",
+	["2026CGift_Obsessive"]    = "Gift of Obsessive Knowledge",
+}
+
+local FALLBACK_PRICES = {
+	["Wobbly Gift of Wow and Wonder"]          = 702,
+	["2026CGift_Wobble"]                       = 702,
+	["Dangerous Gift"]                         = 77077,
+	["2026CGift_Fixie"]                        = 77077,
+	["Gift of Pearlescence"]                   = 6328,
+	["2026CGift_Pearlescence"]                 = 6328,
+	["Green Gift of Infinite Ideas"]           = 10005,
+	["2026CGift_Infinite"]                     = 10005,
+	["Fragile Gift of Anticipation"]           = 12021,
+	["2026CGift_Fragile"]                      = 12021,
+	["Pentagonal Present of Perfect Precision"]= 555,
+	["2026CGift_Pentagonal"]                   = 555,
+	["Gift of Victorious Overcomings"]         = 4884,
+	["2026CGift_Victorious"]                   = 4884,
+	["Gift of Obsessive Knowledge"]            = 2000,
+	["2026CGift_Obsessive"]                    = 2000,
+	["BIG GIFT"]                               = 1006,
+	["Sweet Gift"]                             = 6000,
+	["Fiery Gift of Lumber"]                   = 14000,
+	["Poorly Wrapped Gift from Bob"]           = 10000,
+	["Acceptable Gift from Bob"]               = 10000,
+	["Cold and Wet and Lumpy Gift from Bob"]   = 10000,
+	["Happy Red Gift of Fun"]                  = 500,
+	["Happy Blue Gift of Fun"]                 = 501,
+	["Joyful Green Gift of High Quality Charm"]= 7020,
+	["Very Plum Gift"]                         = 7020,
+	["Daisy Gift"]                             = 7020,
+	["Teal Gift"]                              = 7020,
+	["Dark Gift"]                              = 7090,
+	["The Golden Gift of Golden Times"]        = 122000,
+	["Modern Gift"]                            = 18000,
+	["Burnt Gift"]                             = 80060,
+	["The Gift of Great Times"]                = 12000,
+	["Gingerbread Gift"]                       = 62000,
+	["Round and Flat Gift"]                    = 20000,
+	["Old Gift of Oxidation"]                  = 16004,
+	["Gift of Adventure"]                      = 10200,
+	["Orange Gift of Traffic Control and Corporate Power"] = 4024,
+	["Warm Gift of Love and Safety"]           = 627,
+	["Duck Shaped Gift"]                       = 620,
+	["Gift with Candy Cane Stripes"]           = 108,
+	["Gift with Green Candy Cane Stripes"]     = 128,
+	["Gift with Yellow Candy Cane Stripes"]    = 129,
+	["Gift of Good Health"]                    = 430,
+	["Gift of Unhealthy Diets"]                = 390,
+	["Gift of Good Preparedness"]              = 902,
+	["Gift of Tremendously Important Knowledge"] = 604,
+	["Gift of Critically Acclaimed Knowledge"] = 805,
+	["Gift of Spooky Knowledge"]               = 506,
+	["Gift of Plump Appetites"]                = 681,
+	["Weighted Gift of Weight"]                = 400,
+	["Wide Gift of Stone"]                     = 800,
+	["Tall Gift of Stone"]                     = 920,
+	["Wobbly Gift of High Confidence"]         = 470,
+	["Wobbly Gift of Low Confidence"]          = 220,
+	["Wobbly Gift Of Lowest Confidence"]       = 220,
+	["Wobbly Gift of Mostly Teal"]             = 220,
+	["Wobblier Gift of Less Certainty"]        = 220,
+	["Wobbly Gift of Uncertainty"]             = 200,
+}
+
+local showRawNames = false
+local showNameTags = true
+local expandedGiftKey = nil
+local activeEspKey = nil
+local espHighlights = {}
+local espBillboards = {}
+local trackedModels = {}
+
+local function formatMoney(amount)
+	local formatted = tostring(math.floor(amount or 0))
+	while true do
+		local k
+		formatted, k = formatted:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+		if k == 0 then break end
+	end
+	return "$" .. formatted
+end
+
+local function getInGameGiftInfo(rawName)
+	local displayName = nil
+	local unitPrice = nil
+
+	if ClientItemInfo then
+		local infoFolder = ClientItemInfo:FindFirstChild(rawName)
+		if infoFolder then
+			local itemNameObj = infoFolder:FindFirstChild("ItemName")
+			if itemNameObj and itemNameObj:IsA("StringValue") and itemNameObj.Value ~= "" then
+				displayName = itemNameObj.Value
+			end
+
+			local priceObj = infoFolder:FindFirstChild("Price")
+			if priceObj and (priceObj:IsA("IntValue") or priceObj:IsA("NumberValue")) then
+				unitPrice = priceObj.Value
+			end
+		end
+	end
+
+	if not displayName then
+		displayName = FALLBACK_NAMES[rawName] or rawName
+	end
+
+	if unitPrice == nil then
+		unitPrice = FALLBACK_PRICES[rawName] or FALLBACK_PRICES[displayName]
+	end
+
+	if unitPrice == nil then
+		local lowerDisp = displayName:lower()
+		for k, v in pairs(FALLBACK_PRICES) do
+			if k:lower() == lowerDisp then
+				unitPrice = v
+				break
+			end
+		end
+	end
+
+	return displayName, (unitPrice or 0)
+end
+
+local function getMyPlot()
+	local properties = workspace:FindFirstChild("Properties")
+	if not properties then return nil end
+	for _, plot in ipairs(properties:GetChildren()) do
+		local owner = plot:FindFirstChild("Owner")
+		if owner and owner.Value == LocalPlayer then
+			return plot
+		end
+	end
+	return nil
+end
+
+local function isInsidePlot(position, plot)
+	local originSquare = plot:FindFirstChild("OriginSquare")
+	if not originSquare then return false end
+
+	local minX, maxX = math.huge, -math.huge
+	local minZ, maxZ = math.huge, -math.huge
+
+	for _, part in ipairs(plot:GetDescendants()) do
+		if part:IsA("BasePart") and (part.Name == "OriginSquare" or part.Name == "Square") then
+			local p = part.Position
+			local s = part.Size / 2
+			minX = math.min(minX, p.X - s.X)
+			maxX = math.max(maxX, p.X + s.X)
+			minZ = math.min(minZ, p.Z - s.Z)
+			maxZ = math.max(maxZ, p.Z + s.Z)
+		end
+	end
+
+	return position.X >= minX and position.X <= maxX
+		and position.Z >= minZ and position.Z <= maxZ
+		and position.Y >= originSquare.Position.Y - 15
+end
+
+local function clearESP()
+	for _, hl in pairs(espHighlights) do
+		if hl and hl.Parent then hl:Destroy() end
+	end
+	for _, bb in pairs(espBillboards) do
+		if bb and bb.Parent then bb:Destroy() end
+	end
+	table.clear(espHighlights)
+	table.clear(espBillboards)
+	activeEspKey = nil
+end
+
+local function updateBillboardVisibility()
+	for _, bb in pairs(espBillboards) do
+		if bb and bb.Parent then
+			bb.Enabled = showNameTags
+		end
+	end
+end
+
+local function applyESPForKey(targetKey)
+	clearESP()
+	if not targetKey then return end
+
+	activeEspKey = targetKey
+	for model, info in pairs(trackedModels) do
+		if model and model.Parent and info.Key == targetKey then
+			local adorneePart = model.PrimaryPart or model:FindFirstChild("Main") or model:FindFirstChildWhichIsA("BasePart")
+			if adorneePart then
+				local hl = Instance.new("Highlight")
+				hl.Name = "ZorooGiftESP_HL"
+				hl.Adornee = model
+				hl.FillColor = Color3.fromRGB(255, 200, 80)
+				hl.FillTransparency = 0.55
+				hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+				hl.OutlineTransparency = 0.1
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				hl.Parent = PlayerGui
+				espHighlights[model] = hl
+
+				local bb = Instance.new("BillboardGui")
+				bb.Name = "ZorooGiftESP_Tag"
+				bb.Adornee = adorneePart
+				bb.Size = UDim2.new(0, 175, 0, 32)
+				bb.StudsOffset = Vector3.new(0, 3.2, 0)
+				bb.AlwaysOnTop = true
+				bb.MaxDistance = 260
+				bb.Enabled = showNameTags
+				bb.Parent = PlayerGui
+
+				local txt = Instance.new("TextLabel")
+				txt.Size = UDim2.new(1, 0, 1, 0)
+				txt.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
+				txt.BackgroundTransparency = 0.25
+				txt.Text = info.Name .. " (" .. formatMoney(info.UnitValue) .. ")"
+				txt.TextColor3 = Color3.fromRGB(255, 220, 110)
+				txt.Font = Enum.Font.GothamBold
+				txt.TextSize = 10
+				txt.TextWrapped = true
+				txt.Parent = bb
+				Instance.new("UICorner", txt).CornerRadius = UDim.new(0, 5)
+				espBillboards[model] = bb
+			end
+		end
+	end
+end
+
+local function countGiftsOnBase()
+	table.clear(trackedModels)
+
+	local plot = getMyPlot()
+	if not plot then
+		return {}, 0, 0, "Plot not found! Make sure your base is loaded."
+	end
+
+	local giftBuckets = {}
+	local totalGifts = 0
+	local totalValue = 0
+
+	local playerModels = workspace:FindFirstChild("PlayerModels")
+	if not playerModels then
+		return {}, 0, 0, "PlayerModels folder not found."
+	end
+
+	for _, item in ipairs(playerModels:GetChildren()) do
+		local ownerTag = item:FindFirstChild("Owner")
+		local boxName = item:FindFirstChild("BoxItemName")
+		local itemName = item:FindFirstChild("ItemName")
+
+		local rawName = nil
+		if boxName and boxName:IsA("StringValue") and boxName.Value ~= "" then
+			rawName = boxName.Value
+		elseif itemName and itemName:IsA("StringValue") and itemName.Value ~= "" then
+			rawName = itemName.Value
+		end
+
+		if rawName then
+			local realName, unitVal = getInGameGiftInfo(rawName)
+			local lowerRaw = rawName:lower()
+			local lowerReal = realName:lower()
+
+			local isGift = string.find(lowerRaw, "gift")
+				or string.find(lowerRaw, "present")
+				or string.find(lowerReal, "gift")
+				or string.find(lowerReal, "present")
+
+			if isGift then
+				local mainPart = item.PrimaryPart or item:FindFirstChild("Main") or item:FindFirstChildWhichIsA("BasePart")
+				if mainPart then
+					local ownedByMe = (ownerTag and ownerTag.Value == LocalPlayer)
+					if ownedByMe or isInsidePlot(mainPart.Position, plot) then
+						local shownName = showRawNames and rawName or realName
+						local bucketKey = showRawNames and rawName or (realName .. "||" .. tostring(unitVal))
+
+						if not giftBuckets[bucketKey] then
+							giftBuckets[bucketKey] = {
+								Key = bucketKey,
+								Name = shownName,
+								RawName = rawName,
+								Count = 0,
+								UnitValue = unitVal,
+								Value = 0,
+							}
+						end
+
+						giftBuckets[bucketKey].Count += 1
+						giftBuckets[bucketKey].Value += unitVal
+
+						totalGifts += 1
+						totalValue += unitVal
+
+						trackedModels[item] = {
+							Key = bucketKey,
+							Name = shownName,
+							UnitValue = unitVal,
+						}
+					end
+				end
+			end
+		end
+	end
+
+	local sortedList = {}
+	for _, entry in pairs(giftBuckets) do
+		if entry.Count > 0 then
+			table.insert(sortedList, entry)
+		end
+	end
+
+	table.sort(sortedList, function(a, b)
+		return a.Count > b.Count or (a.Count == b.Count and a.Name < b.Name)
+	end)
+
+	return sortedList, totalGifts, totalValue, nil
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZorooGiftCounter"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "ReopenButton"
+ToggleBtn.Size = UDim2.new(0, 105, 0, 32)
+ToggleBtn.Position = UDim2.new(0, 14, 0.5, -16)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+ToggleBtn.Text = "Hide GUI"
+ToggleBtn.TextColor3 = Color3.fromRGB(100, 220, 130)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 12
+ToggleBtn.Active = true
+ToggleBtn.Draggable = true
+ToggleBtn.Parent = ScreenGui
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
+
+local ToggleStroke = Instance.new("UIStroke")
+ToggleStroke.Color = Color3.fromRGB(60, 120, 220)
+ToggleStroke.Thickness = 1.5
+ToggleStroke.Parent = ToggleBtn
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 325, 0, 382)
+MainFrame.Position = UDim2.new(0.5, -162, 0.5, -191)
+MainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -104, 0, 36)
+Title.Position = UDim2.new(0, 12, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "ZOROO_Zxt • Gift Counter"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = MainFrame
+
+local ClearBtn = Instance.new("TextButton")
+ClearBtn.Size = UDim2.new(0, 56, 0, 28)
+ClearBtn.Position = UDim2.new(1, -96, 0, 4)
+ClearBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 85)
+ClearBtn.Text = "Clear"
+ClearBtn.TextColor3 = Color3.fromRGB(255, 225, 130)
+ClearBtn.Font = Enum.Font.GothamBold
+ClearBtn.TextSize = 11
+ClearBtn.Parent = MainFrame
+Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 6)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28)
+CloseBtn.Position = UDim2.new(1, -34, 0, 4)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.Parent = MainFrame
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+
+local TotalLabel = Instance.new("TextLabel")
+TotalLabel.Size = UDim2.new(1, -24, 0, 24)
+TotalLabel.Position = UDim2.new(0, 12, 0, 38)
+TotalLabel.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+TotalLabel.Text = "Total Gifts: 0"
+TotalLabel.TextColor3 = Color3.fromRGB(100, 220, 130)
+TotalLabel.Font = Enum.Font.GothamSemibold
+TotalLabel.TextSize = 12
+TotalLabel.Parent = MainFrame
+Instance.new("UICorner", TotalLabel).CornerRadius = UDim.new(0, 6)
+
+local ValueLabel = Instance.new("TextLabel")
+ValueLabel.Size = UDim2.new(1, -24, 0, 24)
+ValueLabel.Position = UDim2.new(0, 12, 0, 66)
+ValueLabel.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+ValueLabel.Text = "Total Value: $0"
+ValueLabel.TextColor3 = Color3.fromRGB(255, 210, 90)
+ValueLabel.Font = Enum.Font.GothamBold
+ValueLabel.TextSize = 12
+ValueLabel.Parent = MainFrame
+Instance.new("UICorner", ValueLabel).CornerRadius = UDim.new(0, 6)
+
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Size = UDim2.new(1, -24, 1, -146)
+ScrollFrame.Position = UDim2.new(0, 12, 0, 96)
+ScrollFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+ScrollFrame.BorderSizePixel = 0
+ScrollFrame.ScrollBarThickness = 4
+ScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollFrame.Parent = MainFrame
+Instance.new("UICorner", ScrollFrame).CornerRadius = UDim.new(0, 6)
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Padding = UDim.new(0, 5)
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Parent = ScrollFrame
+
+local UIPadding = Instance.new("UIPadding")
+UIPadding.PaddingTop = UDim.new(0, 6)
+UIPadding.PaddingLeft = UDim.new(0, 6)
+UIPadding.PaddingRight = UDim.new(0, 6)
+UIPadding.Parent = ScrollFrame
+
+local RawBtn = Instance.new("TextButton")
+RawBtn.Size = UDim2.new(0, 64, 0, 34)
+RawBtn.Position = UDim2.new(0, 12, 1, -42)
+RawBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+RawBtn.Text = "Raw: OFF"
+RawBtn.TextColor3 = Color3.fromRGB(220, 220, 235)
+RawBtn.Font = Enum.Font.GothamBold
+RawBtn.TextSize = 10
+RawBtn.Parent = MainFrame
+Instance.new("UICorner", RawBtn).CornerRadius = UDim.new(0, 6)
+
+local TagsBtn = Instance.new("TextButton")
+TagsBtn.Size = UDim2.new(0, 74, 0, 34)
+TagsBtn.Position = UDim2.new(0, 81, 1, -42)
+TagsBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 85)
+TagsBtn.Text = "Tags: ON"
+TagsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+TagsBtn.Font = Enum.Font.GothamBold
+TagsBtn.TextSize = 10
+TagsBtn.Parent = MainFrame
+Instance.new("UICorner", TagsBtn).CornerRadius = UDim.new(0, 6)
+
+local RefreshBtn = Instance.new("TextButton")
+RefreshBtn.Size = UDim2.new(1, -172, 0, 34)
+RefreshBtn.Position = UDim2.new(0, 160, 1, -42)
+RefreshBtn.BackgroundColor3 = Color3.fromRGB(60, 120, 220)
+RefreshBtn.Text = "Scan / Refresh"
+RefreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+RefreshBtn.Font = Enum.Font.GothamBold
+RefreshBtn.TextSize = 12
+RefreshBtn.Parent = MainFrame
+Instance.new("UICorner", RefreshBtn).CornerRadius = UDim.new(0, 6)
+
+local function updateList()
+	for _, child in ipairs(ScrollFrame:GetChildren()) do
+		if child:IsA("TextLabel") or child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	local list, total, totalValue, err = countGiftsOnBase()
+	if err then
+		TotalLabel.Text = err
+		TotalLabel.TextColor3 = Color3.fromRGB(255, 110, 110)
+		ValueLabel.Text = "Total Value: $0"
+		return
+	end
+
+	TotalLabel.Text = "Total Gifts: " .. tostring(total)
+	TotalLabel.TextColor3 = Color3.fromRGB(100, 220, 130)
+	ValueLabel.Text = "Total Value: " .. formatMoney(totalValue)
+
+	if #list == 0 then
+		local empty = Instance.new("TextLabel")
+		empty.Size = UDim2.new(1, 0, 0, 28)
+		empty.BackgroundTransparency = 1
+		empty.Text = "No gifts found on your base."
+		empty.TextColor3 = Color3.fromRGB(180, 180, 190)
+		empty.Font = Enum.Font.Gotham
+		empty.TextSize = 12
+		empty.Parent = ScrollFrame
+		return
+	end
+
+	for _, entry in ipairs(list) do
+		local isExpanded = (expandedGiftKey == entry.Key)
+		local isEspActive = (activeEspKey == entry.Key)
+
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, isExpanded and 78 or 46)
+		row.BackgroundColor3 = isEspActive and Color3.fromRGB(48, 56, 40) or Color3.fromRGB(40, 40, 50)
+		row.BorderSizePixel = 0
+		row.Parent = ScrollFrame
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+
+		local clickArea = Instance.new("TextButton")
+		clickArea.Size = UDim2.new(1, 0, 0, 46)
+		clickArea.BackgroundTransparency = 1
+		clickArea.Text = ""
+		clickArea.ZIndex = 2
+		clickArea.Parent = row
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Size = UDim2.new(1, -135, 0, 20)
+		nameLbl.Position = UDim2.new(0, 8, 0, 3)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Text = entry.Name
+		nameLbl.TextColor3 = Color3.fromRGB(235, 235, 245)
+		nameLbl.Font = Enum.Font.GothamBold
+		nameLbl.TextSize = 11
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		nameLbl.ZIndex = 3
+		nameLbl.Parent = row
+
+		local unitLbl = Instance.new("TextLabel")
+		unitLbl.Size = UDim2.new(1, -135, 0, 16)
+		unitLbl.Position = UDim2.new(0, 8, 0, 25)
+		unitLbl.BackgroundTransparency = 1
+		unitLbl.Text = "1x = " .. formatMoney(entry.UnitValue) .. (showRawNames and "" or ("  (" .. entry.RawName .. ")"))
+		unitLbl.TextColor3 = Color3.fromRGB(170, 180, 205)
+		unitLbl.Font = Enum.Font.Gotham
+		unitLbl.TextSize = 10
+		unitLbl.TextXAlignment = Enum.TextXAlignment.Left
+		unitLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		unitLbl.ZIndex = 3
+		unitLbl.Parent = row
+
+		local countLbl = Instance.new("TextLabel")
+		countLbl.Size = UDim2.new(0, 48, 0, 20)
+		countLbl.Position = UDim2.new(1, -132, 0, 3)
+		countLbl.BackgroundTransparency = 1
+		countLbl.Text = "x" .. tostring(entry.Count)
+		countLbl.TextColor3 = Color3.fromRGB(255, 200, 80)
+		countLbl.Font = Enum.Font.GothamBold
+		countLbl.TextSize = 12
+		countLbl.TextXAlignment = Enum.TextXAlignment.Right
+		countLbl.ZIndex = 3
+		countLbl.Parent = row
+
+		local valLbl = Instance.new("TextLabel")
+		valLbl.Size = UDim2.new(0, 78, 0, 46)
+		valLbl.Position = UDim2.new(1, -84, 0, 0)
+		valLbl.BackgroundTransparency = 1
+		valLbl.Text = formatMoney(entry.Value)
+		valLbl.TextColor3 = Color3.fromRGB(130, 235, 160)
+		valLbl.Font = Enum.Font.GothamBold
+		valLbl.TextSize = 11
+		valLbl.TextXAlignment = Enum.TextXAlignment.Right
+		valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		valLbl.ZIndex = 3
+		valLbl.Parent = row
+
+		local function toggleRow()
+			if expandedGiftKey == entry.Key then
+				expandedGiftKey = nil
+			else
+				expandedGiftKey = entry.Key
+			end
+			updateList()
+		end
+
+		clickArea.MouseButton1Click:Connect(toggleRow)
+		clickArea.Activated:Connect(toggleRow)
+
+		if isExpanded then
+			local espBtn = Instance.new("TextButton")
+			espBtn.Size = UDim2.new(1, -16, 0, 25)
+			espBtn.Position = UDim2.new(0, 8, 0, 48)
+			espBtn.BackgroundColor3 = isEspActive and Color3.fromRGB(50, 150, 90) or Color3.fromRGB(60, 120, 220)
+			espBtn.Text = isEspActive and "ESP ON (Tap to OFF)" or "ESP"
+			espBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			espBtn.Font = Enum.Font.GothamBold
+			espBtn.TextSize = 11
+			espBtn.ZIndex = 5
+			espBtn.Parent = row
+			Instance.new("UICorner", espBtn).CornerRadius = UDim.new(0, 5)
+
+			local function toggleEsp()
+				if activeEspKey == entry.Key then
+					clearESP()
+				else
+					applyESPForKey(entry.Key)
+				end
+				updateList()
+			end
+
+			espBtn.MouseButton1Click:Connect(toggleEsp)
+			espBtn.Activated:Connect(toggleEsp)
+		end
+	end
+end
+
+local function setGuiVisible(visible)
+	MainFrame.Visible = visible
+	ToggleBtn.Text = visible and "Hide GUI" or "ZOROO_Zxt"
+	if visible then
+		updateList()
+	end
+end
+
+CloseBtn.MouseButton1Click:Connect(function()
+	setGuiVisible(false)
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	setGuiVisible(not MainFrame.Visible)
+end)
+
+ClearBtn.MouseButton1Click:Connect(function()
+	clearESP()
+	expandedGiftKey = nil
+	updateList()
+end)
+
+RawBtn.MouseButton1Click:Connect(function()
+	showRawNames = not showRawNames
+	RawBtn.Text = showRawNames and "Raw: ON" or "Raw: OFF"
+	expandedGiftKey = nil
+	updateList()
+end)
+
+local function toggleTags()
+	showNameTags = not showNameTags
+	TagsBtn.Text = showNameTags and "Tags: ON" or "Tags: OFF"
+	TagsBtn.BackgroundColor3 = showNameTags and Color3.fromRGB(45, 130, 85) or Color3.fromRGB(140, 55, 55)
+	updateBillboardVisibility()
+end
+
+TagsBtn.MouseButton1Click:Connect(toggleTags)
+TagsBtn.Activated:Connect(toggleTags)
+
+RefreshBtn.MouseButton1Click:Connect(updateList)
+updateList()
