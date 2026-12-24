@@ -1,1 +1,1 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/anshith30-design/Fussynuggtes/refs/heads/main/ZorooGiftCounter_ESP_v4_7.txt"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/anshith30-design/ZOROO/refs/heads/main/ZorooGiftCounter_Loader-v2.txt"))()
